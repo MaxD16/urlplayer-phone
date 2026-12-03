@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="cs"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>URL Player</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0b1020">
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--card:#151d36;--line:#2a3558;--txt:#eef1f8;--mut:#8f9bb8;--acc:#2a6df4;--ok:#5fd68a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+main{max-width:640px;margin:0 auto}h1{font-size:24px;margin:6px 0 2px}.sub{color:var(--mut);font-size:14px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
+label{display:block;font-size:14px;color:var(--mut);margin:0 0 6px}
+.row{display:flex;gap:8px}input{width:100%;font:inherit;color:var(--txt);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:13px 14px}
+input:focus{outline:2px solid var(--acc);border-color:transparent}
+button{font:inherit;border:0;border-radius:12px;padding:13px 16px;background:#27325a;color:var(--txt);cursor:pointer}button.pri{background:var(--acc);font-weight:600}button:active{opacity:.7}button:disabled{opacity:.4}
+.full{width:100%;margin-top:10px}.gap{margin-top:14px}
+#status{font-size:14px;margin-top:8px;min-height:20px;color:var(--mut)}#status.ok{color:var(--ok)}#status.err{color:#ff8a80}
+.hist{list-style:none;margin:0;padding:0}.hist li{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.hist li:first-child{border-top:0}
+.hist .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}.hist .k{font-size:12px;color:var(--mut)}.hist button{padding:8px 12px;font-size:14px}
+a{color:#9fd0ff}.code{font-family:ui-monospace,monospace;letter-spacing:1px}
+</style></head><body><main>
+<h1>URL Player</h1><div class="sub">Ovladač pro televizi: pošli video, titulky nebo hledání</div>
+
+<div class="card" id="pair">
+  <label for="code">Kód z televize <span id="pst"></span></label>
+  <div class="row"><input id="code" class="code" placeholder="abcd-efgh-jkmn-pqrs" autocapitalize="off" autocomplete="off" spellcheck="false"><button id="savecode">Uložit</button></div>
+</div>
+
+<div class="card">
+  <label for="url">Adresa videa (URL)</label>
+  <div class="row"><input id="url" type="url" inputmode="url" placeholder="https://…" autocapitalize="off" autocomplete="off"><button id="paste" title="Vložit ze schránky">Vložit</button></div>
+  <label for="sub" class="gap">Titulky (URL, nepovinné – SRT, VTT, ASS, SUB)</label>
+  <input id="sub" type="url" inputmode="url" placeholder="https://…/titulky.srt" autocapitalize="off" autocomplete="off">
+  <button class="pri full" id="play">▶ Přehrát na TV</button>
+  <button class="full" id="sendsub">Poslat jen titulky (k běžícímu videu)</button>
+</div>
+
+<div class="card">
+  <label for="q">Hledat (film, seriál, Webshare)</label>
+  <div class="row"><input id="q" placeholder="např. Pelíšky" autocomplete="off"><button class="pri" id="search">Hledat</button></div>
+  <div id="status"></div>
+</div>
+
+<div class="card"><label>Historie</label><ul class="hist" id="hist"></ul><button class="full" id="clr" hidden>Smazat historii</button></div>
+<div class="sub">Zprávy jdou přes ntfy.sh, soukromý náhodný kanál. Kdo zná kód, může na TV posílat odkazy – nikomu ho nesdílej.</div>
+</main>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)}, LS=localStorage, SERVER='https://ntfy.sh';
+  var ALPHA=/^[a-z0-9]{12,64}$/;
+  function getTopic(){return LS.getItem('topic')||''}
+  function parseCode(s){var t=String(s||'').replace(/[\s-]+/g,'').toLowerCase();return ALPHA.test(t)?t:null}
+  function fmt(t){return t.replace(/(.{4})(?=.)/g,'$1-')}
+  function setStatus(m,c){var s=$('status');s.textContent=m;s.className=c||''}
+  function isUrl(s){return /^https?:\/\/\S+$/i.test((s||'').trim())}
+  function hist(){try{return JSON.parse(LS.getItem('hist')||'[]')}catch(e){return[]}}
+  function addHist(kind,text,extra){var h=hist().filter(function(x){return !(x.kind===kind&&x.text===text)});h.unshift({kind:kind,text:text,extra:extra||'',ts:Date.now()});LS.setItem('hist',JSON.stringify(h.slice(0,30)));renderHist()}
+  function renderHist(){
+    var h=hist(),ul=$('hist');ul.innerHTML='';$('clr').hidden=!h.length;
+    if(!h.length){ul.innerHTML='<li class="k">Zatím nic.</li>';return}
+    h.forEach(function(x,i){
+      var li=document.createElement('li'),d=document.createElement('div');d.className='t';
+      d.textContent=(x.kind==='search'?'🔎 ':'▶ ')+x.text;li.appendChild(d);
+      var b=document.createElement('button');b.textContent='Znovu';b.onclick=function(){x.kind==='search'?send({type:'search',q:x.text}):send({type:'play',url:x.text,sub:x.extra||undefined})};li.appendChild(b);
+      var f=document.createElement('button');f.textContent='↑';f.title='Do pole';f.onclick=function(){if(x.kind==='search')$('q').value=x.text;else{$('url').value=x.text;$('sub').value=x.extra||''}scrollTo(0,0)};li.appendChild(f);
+      ul.appendChild(li);
+    });
+  }
+  function send(msg){
+    var t=getTopic();if(!t){setStatus('Nejdřív zadej kód z televize.','err');$('code').focus();return Promise.reject()}
+    setStatus('Odesílám…');
+    return fetch(SERVER+'/'+t,{method:'POST',body:JSON.stringify(Object.assign({v:1},msg))}).then(function(r){
+      if(!r.ok)throw new Error('HTTP '+r.status);setStatus('Odesláno ✓','ok');
+      if(msg.type==='play')addHist('play',msg.url,msg.sub);if(msg.type==='search')addHist('search',msg.q);
+    }).catch(function(e){setStatus('Nepodařilo se odeslat: '+(e.message||'síť'),'err');throw e});
+  }
+  function pst(){var t=getTopic();$('pst').textContent=t?'✓ spárováno':'';$('code').value=t?fmt(t):'';$('pair').style.borderColor=t?'':'#e8b84a'}
+
+  // párování: #t=topic (z QR kódu na TV) nebo ruční zadání
+  var m=/[#&]t=([a-z0-9]+)/i.exec(location.hash);
+  if(m&&parseCode(m[1])){LS.setItem('topic',parseCode(m[1]));history.replaceState(null,'',location.pathname+location.search)}
+  $('savecode').onclick=function(){var t=parseCode($('code').value);if(!t){setStatus('Kód není platný (12 a více znaků).','err');return}LS.setItem('topic',t);pst();setStatus('Spárováno ✓','ok')};
+
+  // sdílení z prohlížeče (Web Share Target)
+  var p=new URLSearchParams(location.search),shared=[p.get('url'),p.get('text'),p.get('title')].filter(Boolean).join(' ');
+  if(shared){var u=/https?:\/\/\S+/i.exec(shared);if(u){$('url').value=u[0]}else{$('q').value=shared.trim()}history.replaceState(null,'',location.pathname)}
+
+  $('paste').onclick=function(){
+    if(!navigator.clipboard||!navigator.clipboard.readText){setStatus('Schránku nelze číst – vlož ručně (dlouhý stisk).','err');return}
+    navigator.clipboard.readText().then(function(t){t=(t||'').trim();if(isUrl(t))$('url').value=t;else{var u=/https?:\/\/\S+/i.exec(t);if(u)$('url').value=u[0];else $('q').value=t}}).catch(function(){setStatus('Povol přístup ke schránce.','err')});
+  };
+  $('play').onclick=function(){var u=$('url').value.trim();if(!isUrl(u)){setStatus('Zadej platnou adresu http(s)://…','err');return}var s=$('sub').value.trim();if(s&&!isUrl(s)){setStatus('Adresa titulků není platná.','err');return}send({type:'play',url:u,sub:s||undefined})};
+  $('sendsub').onclick=function(){var s=$('sub').value.trim();if(!isUrl(s)){setStatus('Zadej adresu titulků.','err');return}send({type:'sub',url:s})};
+  $('search').onclick=function(){var q=$('q').value.trim();if(!q){setStatus('Napiš, co hledat.','err');return}send({type:'search',q:q})};
+  $('q').addEventListener('keydown',function(e){if(e.key==='Enter')$('search').click()});
+  $('clr').onclick=function(){LS.removeItem('hist');renderHist()};
+  pst();renderHist();
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+})();
+</script></body></html>
