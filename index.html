@@ -41,6 +41,14 @@ a{color:#9fd0ff}.code{font-family:ui-monospace,monospace;letter-spacing:1px}
   <div id="status"></div>
 </div>
 
+<div class="card">
+  <label>Přihlášení k Webshare (pošle se na TV zašifrovaně)</label>
+  <input id="wsu" placeholder="Uživatelské jméno nebo e-mail" autocapitalize="off" autocomplete="username" spellcheck="false">
+  <div class="gap"><input id="wsp" type="password" placeholder="Heslo" autocomplete="current-password"></div>
+  <button class="full" id="wssend">Poslat přihlášení na TV</button>
+  <div id="wsstat" class="sub" style="margin:8px 0 0"></div>
+</div>
+
 <div class="card"><label>Historie</label><ul class="hist" id="hist"></ul><button class="full" id="clr" hidden>Smazat historii</button></div>
 <div class="sub">Zprávy jdou přes ntfy.sh, soukromý náhodný kanál. Kdo zná kód, může na TV posílat odkazy – nikomu ho nesdílej.</div>
 </main>
@@ -77,8 +85,20 @@ a{color:#9fd0ff}.code{font-family:ui-monospace,monospace;letter-spacing:1px}
   function pst(){var t=getTopic();$('pst').textContent=t?'✓ spárováno':'';$('code').value=t?fmt(t):'';$('pair').style.borderColor=t?'':'#e8b84a'}
 
   // párování: #t=topic (z QR kódu na TV) nebo ruční zadání
-  var m=/[#&]t=([a-z0-9]+)/i.exec(location.hash);
-  if(m&&parseCode(m[1])){LS.setItem('topic',parseCode(m[1]));history.replaceState(null,'',location.pathname+location.search)}
+  var m=/[#&]t=([a-z0-9]+)/i.exec(location.hash),mk=/[#&]k=([A-Za-z0-9_-]+)/.exec(location.hash);
+  if(m&&parseCode(m[1])){LS.setItem('topic',parseCode(m[1]));if(mk)LS.setItem('key',mk[1]);history.replaceState(null,'',location.pathname+location.search)}
+  function unb64u(t){t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';var s=atob(t),b=new Uint8Array(s.length);for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return b}
+  function b64u(b){var s='';for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+  function wsState(){$('wsstat').textContent=LS.getItem('key')?'Šifrování připraveno (klíč z QR kódu).':'Pro odeslání přihlášení naskenuj QR kód na TV – obsahuje šifrovací klíč.'}
+  $('wssend').onclick=function(){
+    var u=$('wsu').value.trim(),p=$('wsp').value,k=LS.getItem('key');
+    if(!u||!p){setStatus('Vyplň jméno i heslo.','err');return}
+    if(!k||!(crypto&&crypto.subtle)){setStatus('Chybí šifrovací klíč. Naskenuj QR kód na TV.','err');return}
+    var iv=crypto.getRandomValues(new Uint8Array(12));
+    crypto.subtle.importKey('raw',unb64u(k),{name:'AES-GCM'},false,['encrypt']).then(function(key){return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},key,new TextEncoder().encode(JSON.stringify({user:u,pass:p})))})
+      .then(function(ct){return send({type:'creds',iv:b64u(iv),ct:b64u(new Uint8Array(ct))})}).then(function(){$('wsp').value='';setStatus('Přihlášení odesláno (šifrovaně) ✓','ok')}).catch(function(){setStatus('Odeslání se nepodařilo.','err')});
+  };
+  wsState();
   $('savecode').onclick=function(){var t=parseCode($('code').value);if(!t){setStatus('Kód není platný (12 a více znaků).','err');return}LS.setItem('topic',t);pst();setStatus('Spárováno ✓','ok')};
 
   // sdílení z prohlížeče (Web Share Target)
