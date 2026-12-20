@@ -47,6 +47,9 @@ a{color:#9fd0ff}.code{font-family:ui-monospace,monospace;letter-spacing:1px}
   <div class="gap"><input id="wsp" type="password" placeholder="Heslo" autocomplete="current-password"></div>
   <button class="full" id="wssend">Poslat přihlášení na TV</button>
   <div id="wsstat" class="sub" style="margin:8px 0 0"></div>
+  <label style="margin-top:18px">Real-Debrid token pro torrenty (pošle se na TV zašifrovaně)</label>
+  <input id="rdt" placeholder="API token z real-debrid.com/apitoken" autocapitalize="off" autocomplete="off" spellcheck="false">
+  <button class="full" id="rdsend">Poslat token na TV</button>
 </div>
 
 <div class="card"><label>Historie</label><ul class="hist" id="hist"></ul><button class="full" id="clr" hidden>Smazat historii</button></div>
@@ -94,9 +97,18 @@ a{color:#9fd0ff}.code{font-family:ui-monospace,monospace;letter-spacing:1px}
     var u=$('wsu').value.trim(),p=$('wsp').value,k=LS.getItem('key');
     if(!u||!p){setStatus('Vyplň jméno i heslo.','err');return}
     if(!k||!(crypto&&crypto.subtle)){setStatus('Chybí šifrovací klíč. Naskenuj QR kód na TV.','err');return}
-    var iv=crypto.getRandomValues(new Uint8Array(12));
-    crypto.subtle.importKey('raw',unb64u(k),{name:'AES-GCM'},false,['encrypt']).then(function(key){return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},key,new TextEncoder().encode(JSON.stringify({user:u,pass:p})))})
-      .then(function(ct){return send({type:'creds',iv:b64u(iv),ct:b64u(new Uint8Array(ct))})}).then(function(){$('wsp').value='';setStatus('Přihlášení odesláno (šifrovaně) ✓','ok')}).catch(function(){setStatus('Odeslání se nepodařilo.','err')});
+    sendSecret({user:u,pass:p}).then(function(){$('wsp').value='';setStatus('Přihlášení odesláno (šifrovaně) ✓','ok')}).catch(function(){setStatus('Odeslání se nepodařilo.','err')});
+  };
+  function sendSecret(obj){
+    var k=LS.getItem('key'),iv=crypto.getRandomValues(new Uint8Array(12));
+    return crypto.subtle.importKey('raw',unb64u(k),{name:'AES-GCM'},false,['encrypt']).then(function(key){return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},key,new TextEncoder().encode(JSON.stringify(obj)))})
+      .then(function(ct){return send({type:'creds',iv:b64u(iv),ct:b64u(new Uint8Array(ct))})});
+  }
+  $('rdsend').onclick=function(){
+    var t=$('rdt').value.trim();
+    if(!/^[A-Za-z0-9]{20,}$/.test(t)){setStatus('Vlož API token Real-Debrid (najdeš ho na real-debrid.com/apitoken).','err');return}
+    if(!LS.getItem('key')||!(crypto&&crypto.subtle)){setStatus('Chybí šifrovací klíč. Naskenuj QR kód na TV.','err');return}
+    sendSecret({rd:t}).then(function(){$('rdt').value='';setStatus('Token odeslán (šifrovaně) ✓','ok')}).catch(function(){setStatus('Odeslání se nepodařilo.','err')});
   };
   wsState();
   $('savecode').onclick=function(){var t=parseCode($('code').value);if(!t){setStatus('Kód není platný (12 a více znaků).','err');return}LS.setItem('topic',t);pst();setStatus('Spárováno ✓','ok')};
