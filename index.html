@@ -36,7 +36,7 @@ a{color:#9fd0ff}.code{font-family:ui-monospace,monospace;letter-spacing:1px}
 </div>
 
 <div class="card">
-  <label for="q">Hledat (film, seriál, Webshare)</label>
+  <label for="q">Hledat film nebo seriál (Webshare + torrenty)</label>
   <div class="row"><input id="q" placeholder="např. Pelíšky" autocomplete="off"><button class="pri" id="search">Hledat</button></div>
   <div id="status"></div>
 </div>
@@ -53,11 +53,11 @@ a{color:#9fd0ff}.code{font-family:ui-monospace,monospace;letter-spacing:1px}
 </div>
 
 <div class="card"><label>Historie</label><ul class="hist" id="hist"></ul><button class="full" id="clr" hidden>Smazat historii</button></div>
-<div class="sub">Zprávy jdou přes ntfy.sh, soukromý náhodný kanál. Kdo zná kód, může na TV posílat odkazy – nikomu ho nesdílej.</div>
+<div class="sub">Zprávy jdou přes ntfy (server ntfy.adminforge.de), soukromý náhodný kanál. Kdo zná kód, může na TV posílat odkazy – nikomu ho nesdílej.</div>
 </main>
 <script>
 (function(){
-  var $=function(i){return document.getElementById(i)}, LS=localStorage, SERVER='https://ntfy.sh';
+  var $=function(i){return document.getElementById(i)}, LS=localStorage, SERVERS=['https://ntfy.adminforge.de','https://ntfy.sh']; // ntfy.sh odmítá odesílání z webových stránek (403 blocked); TV poslouchá na obou
   var ALPHA=/^[a-z0-9]{12,64}$/;
   function getTopic(){return LS.getItem('topic')||''}
   function parseCode(s){var t=String(s||'').replace(/[\s-]+/g,'').toLowerCase();return ALPHA.test(t)?t:null}
@@ -80,8 +80,10 @@ a{color:#9fd0ff}.code{font-family:ui-monospace,monospace;letter-spacing:1px}
   function send(msg){
     var t=getTopic();if(!t){setStatus('Nejdřív zadej kód z televize.','err');$('code').focus();return Promise.reject()}
     setStatus('Odesílám…');
-    return fetch(SERVER+'/'+t,{method:'POST',body:JSON.stringify(Object.assign({v:1},msg))}).then(function(r){
-      if(!r.ok)throw new Error('HTTP '+r.status);setStatus('Odesláno ✓','ok');
+    var body=JSON.stringify(Object.assign({v:1},msg));
+    function post(i){return fetch(SERVERS[i]+'/'+t,{method:'POST',body:body}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status)}).catch(function(e){if(i+1<SERVERS.length)return post(i+1);throw e})}
+    return post(0).then(function(){
+      setStatus('Odesláno ✓','ok');
       if(msg.type==='play')addHist('play',msg.url,msg.sub);if(msg.type==='search')addHist('search',msg.q);
     }).catch(function(e){setStatus('Nepodařilo se odeslat: '+(e.message||'síť'),'err');throw e});
   }
